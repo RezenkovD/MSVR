@@ -1,159 +1,48 @@
 <!DOCTYPE html>
-<html><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Control Task - AR (sea shell on a marker)</title>
+  <link rel="icon" href="data:,">
+  <style>
+    body { margin: 0; overflow: hidden; font-family: sans-serif; }
+    #hint {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+      background: rgba(0,0,0,0.55); color: #fff; padding: 10px 14px;
+      font-size: 14px; text-align: center; line-height: 1.4;
+    }
+    #hint b { color: #ffd24a; }
+    .a-enter-vr, .a-enter-ar { display: none !important; }
+  </style>
 
+  <!-- AR.js via A-Frame (AR-js-org). Pinned compatible versions. -->
+  <script src="https://aframe.io/releases/1.3.0/aframe.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/gh/AR-js-org/AR.js@3.4.5/aframe/build/aframe-ar.js"></script>
 
-<title>PA#2 - Anaglyph Stereo + Phone Orientation</title>
-<link rel="icon" href="data:,"><!-- avoids a stray favicon.ico 404 -->
-<style>
-    body {
-        background-color: #EEEEEE;
-        font-family: sans-serif;
-        color: #222;
-        margin: 16px;
-    }
-    #layout {
-        display: flex;
-        gap: 24px;
-        align-items: flex-start;
-        flex-wrap: wrap;
-    }
-    #webglcanvas {
-        background-color: black;
-    }
-    #controls {
-        min-width: 260px;
-    }
-    #controls h3 {
-        margin-top: 0;
-    }
-    #controls label {
-        display: block;
-        margin-top: 14px;
-        font-size: 14px;
-    }
-    #controls input[type=range] {
-        width: 260px;
-    }
-    #controls .val {
-        font-weight: bold;
-        color: #b00;
-    }
-    #controls h4 {
-        margin: 22px 0 0;
-    }
-    .sensor-row {
-        display: flex;
-        gap: 8px;
-        align-items: center;
-        margin-top: 8px;
-    }
-    #sensorIp {
-        flex: 1;
-        padding: 4px 6px;
-        font-size: 14px;
-    }
-    .btn {
-        padding: 5px 12px;
-        font-size: 13px;
-        border: 1px solid #888;
-        border-radius: 4px;
-        background: #fafafa;
-        cursor: pointer;
-    }
-    .btn:hover { background: #eee; }
-    .btn.danger { color: #fff; background: #c0392b; border-color: #a5281b; }
-    .btn.danger:hover { background: #a5281b; }
-    .status-row {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        margin-top: 10px;
-        font-size: 14px;
-    }
-    #sensorDot {
-        width: 11px; height: 11px;
-        border-radius: 50%;
-        background: #888;
-        transition: background-color .2s;
-    }
-    #sensorData {
-        background: #111; color: #6f6;
-        padding: 8px; border-radius: 4px;
-        font-size: 12px; line-height: 1.35;
-        white-space: pre; overflow: auto;
-        margin-top: 6px;
-    }
-    .hint { font-size: 12px; color: #555; margin-top: 10px; line-height: 1.4; }
-    .hidden { display: none !important; }
-</style>
-
-<script src="./Utils/trackball-rotator.js"></script>
-<script src="./Utils/m4.js"></script>
-<script src="./shader.gpu"></script>
-<script src="./Model.js"></script>
-<script src="./StereoCamera.js"></script>
-<script src="./Texture.js"></script>
-<script src="./main.js"></script>
-
+  <!-- Reused from PA#1: CreateSurfaceData() builds the sea-shell geometry. -->
+  <script src="./Model.js"></script>
+  <script src="./ar-shell.js"></script>
 </head>
-<body onload="init()">
+<body>
+  <div id="hint">
+    Point the camera at the <b>DR</b> marker &nbsp;•&nbsp; the sea shell appears aligned to it
+    <br>Open this page over <b>HTTPS</b> (e.g. GitHub Pages) on your phone and allow the camera.
+  </div>
 
-<h2>PA#2 - Sea Shell Synced to Phone Orientation (Anaglyph Stereo + Webcam)</h2>
+  <a-scene
+    embedded
+    vr-mode-ui="enabled: false"
+    arjs="sourceType: webcam; detectionMode: mono; debugUIEnabled: false;">
 
-<p id="message">Put on red-cyan (anaglyph) glasses. Connect your phone (Sensor Server) to rotate the
-surface by moving the phone in space, or drag the mouse when disconnected. Sliders change the
-stereo-camera parameters.</p>
+    <!-- Unique custom registration template (generated with the AR.js marker tool). -->
+    <a-marker type="pattern" url="marker/marker.patt" smooth="true" smoothCount="6" smoothTolerance="0.01">
+      <a-entity shell-surface></a-entity>
+      <a-light type="ambient"     color="#ffffff" intensity="0.6"></a-light>
+      <a-light type="directional" color="#ffffff" intensity="0.85" position="1 2 1"></a-light>
+    </a-marker>
 
-<div id="layout">
-   <div id="canvas-holder">
-      <canvas width="600" height="600" id="webglcanvas"></canvas>
-   </div>
-
-   <div id="controls">
-      <h3>Stereo camera</h3>
-
-      <label>Eye separation: <span class="val" id="eyeSepVal">0.70</span></label>
-      <input type="range" id="eyeSep" min="-1.0" max="1.0" step="0.05" value="0.7">
-
-      <label>Convergence distance: <span class="val" id="convergenceVal">14.0</span></label>
-      <input type="range" id="convergence" min="5.0" max="40.0" step="0.5" value="14.0">
-
-      <label>Field of view (degrees): <span class="val" id="fovVal">23</span></label>
-      <input type="range" id="fovDeg" min="10" max="60" step="1" value="23">
-
-      <label>Near clipping distance: <span class="val" id="nearVal">8.0</span></label>
-      <input type="range" id="nearClip" min="1.0" max="15.0" step="0.5" value="8.0">
-
-      <h4>Phone orientation (gyroscope)</h4>
-
-      <div class="sensor-row">
-         <input type="text" id="sensorIp" placeholder="192.168.x.x (phone IP)">
-         <button class="btn" onclick="connectSensor()">Connect</button>
-      </div>
-
-      <div class="status-row">
-         <span id="sensorDot"></span>
-         <span id="sensorStatus">Disconnected</span>
-         <button class="btn danger" style="margin-left:auto" onclick="disconnectSensor()">Disconnect</button>
-      </div>
-
-      <div class="sensor-row">
-         <button class="btn" onclick="resetOrientation()">Reset orientation</button>
-         <label style="display:flex; align-items:center; gap:6px; margin-top:0; font-size:13px;">
-            <input type="checkbox" id="showSensorData"
-                   onchange="document.getElementById('sensorData').classList.toggle('hidden', !this.checked)">
-            Show sensor data
-         </label>
-      </div>
-
-      <pre id="sensorData" class="hidden"></pre>
-
-      <div class="hint">
-         Install <b>Sensor Server</b> on your Android phone (same Wi-Fi), tap <b>Start</b>,
-         type the shown IP here and press <b>Connect</b>. Rotate the phone to spin the surface;
-         <b>Reset</b> re-zeroes; <b>Disconnect</b> returns to mouse control.
-      </div>
-   </div>
-</div>
-
-</body></html>
+    <a-entity camera></a-entity>
+  </a-scene>
+</body>
+</html>
