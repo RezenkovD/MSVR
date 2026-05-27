@@ -2,7 +2,7 @@
 <html><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
 
 
-<title>PA#1 - Anaglyph Stereo</title>
+<title>PA#2 - Anaglyph Stereo + Phone Orientation</title>
 <link rel="icon" href="data:,"><!-- avoids a stray favicon.ico 404 -->
 <style>
     body {
@@ -38,6 +38,53 @@
         font-weight: bold;
         color: #b00;
     }
+    #controls h4 {
+        margin: 22px 0 0;
+    }
+    .sensor-row {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        margin-top: 8px;
+    }
+    #sensorIp {
+        flex: 1;
+        padding: 4px 6px;
+        font-size: 14px;
+    }
+    .btn {
+        padding: 5px 12px;
+        font-size: 13px;
+        border: 1px solid #888;
+        border-radius: 4px;
+        background: #fafafa;
+        cursor: pointer;
+    }
+    .btn:hover { background: #eee; }
+    .btn.danger { color: #fff; background: #c0392b; border-color: #a5281b; }
+    .btn.danger:hover { background: #a5281b; }
+    .status-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 10px;
+        font-size: 14px;
+    }
+    #sensorDot {
+        width: 11px; height: 11px;
+        border-radius: 50%;
+        background: #888;
+        transition: background-color .2s;
+    }
+    #sensorData {
+        background: #111; color: #6f6;
+        padding: 8px; border-radius: 4px;
+        font-size: 12px; line-height: 1.35;
+        white-space: pre; overflow: auto;
+        margin-top: 6px;
+    }
+    .hint { font-size: 12px; color: #555; margin-top: 10px; line-height: 1.4; }
+    .hidden { display: none !important; }
 </style>
 
 <script src="./Utils/trackball-rotator.js"></script>
@@ -51,10 +98,11 @@
 </head>
 <body onload="init()">
 
-<h2>PA#1 - Anaglyph Stereo of a Sea Shell over a Webcam Background</h2>
+<h2>PA#2 - Sea Shell Synced to Phone Orientation (Anaglyph Stereo + Webcam)</h2>
 
-<p id="message">Put on red-cyan (anaglyph) glasses. Drag the mouse on the canvas to rotate the
-model around its centre of mass. Use the sliders to change the stereo-camera parameters.</p>
+<p id="message">Put on red-cyan (anaglyph) glasses. Connect your phone (Sensor Server) to rotate the
+surface by moving the phone in space, or drag the mouse when disconnected. Sliders change the
+stereo-camera parameters.</p>
 
 <div id="layout">
    <div id="canvas-holder">
@@ -75,6 +123,36 @@ model around its centre of mass. Use the sliders to change the stereo-camera par
 
       <label>Near clipping distance: <span class="val" id="nearVal">8.0</span></label>
       <input type="range" id="nearClip" min="1.0" max="15.0" step="0.5" value="8.0">
+
+      <h4>Phone orientation (gyroscope)</h4>
+
+      <div class="sensor-row">
+         <input type="text" id="sensorIp" placeholder="192.168.x.x (phone IP)">
+         <button class="btn" onclick="connectSensor()">Connect</button>
+      </div>
+
+      <div class="status-row">
+         <span id="sensorDot"></span>
+         <span id="sensorStatus">Disconnected</span>
+         <button class="btn danger" style="margin-left:auto" onclick="disconnectSensor()">Disconnect</button>
+      </div>
+
+      <div class="sensor-row">
+         <button class="btn" onclick="resetOrientation()">Reset orientation</button>
+         <label style="display:flex; align-items:center; gap:6px; margin-top:0; font-size:13px;">
+            <input type="checkbox" id="showSensorData"
+                   onchange="document.getElementById('sensorData').classList.toggle('hidden', !this.checked)">
+            Show sensor data
+         </label>
+      </div>
+
+      <pre id="sensorData" class="hidden"></pre>
+
+      <div class="hint">
+         Install <b>Sensor Server</b> on your Android phone (same Wi-Fi), tap <b>Start</b>,
+         type the shown IP here and press <b>Connect</b>. Rotate the phone to spin the surface;
+         <b>Reset</b> re-zeroes; <b>Disconnect</b> returns to mouse control.
+      </div>
    </div>
 </div>
 

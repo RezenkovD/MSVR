@@ -11,6 +11,14 @@ let iTextureWebCam = null;
 
 let video;
 
+// --- PA#2: phone gyroscope orientation (Android "Sensor Server" over WebSocket) ---
+let sensorSocket  = null;          // active WebSocket to the phone's Sensor Server
+let sensorActive  = false;         // true while the socket is open and feeding orientation
+let gyroMatrix    = m4.identity(); // running orientation from integrated gyro samples (column-major mat4)
+let lastTimestamp = 0;             // time (seconds) of the previous gyro sample
+const NS2S    = 1.0e-9;            // nanoseconds -> seconds
+const EPSILON = 1.0e-9;            // guard against division by ~zero angular speed
+
 // Constructor
 function ShaderProgram(name, program) {
 
@@ -66,8 +74,8 @@ function draw() {
     }
 
 
-    /* Get the view matrix from the SimpleRotator object.*/
-    let modelView = spaceball.getViewMatrix();
+    /* Orientation source: the phone gyroscope when connected, otherwise the mouse trackball. */
+    let modelView = sensorActive ? gyroMatrix : spaceball.getViewMatrix();
 
     let rotateToPointZero = m4.axisRotation([0.707,0.707,0], 0.7);
     let translateToPointZero = m4.translation(0,0,-10);
@@ -287,4 +295,134 @@ function readControls() {
     document.getElementById('convergenceVal').textContent = stereoCam.convergence.toFixed(1);
     document.getElementById('fovVal').textContent         = document.getElementById('fovDeg').value;
     document.getElementById('nearVal').textContent        = stereoCam.nearClippingDistance.toFixed(1);
+}
+
+
+/* ============================================================================
+ * PA#2 - Tangible interface: drive the surface orientation from the phone's
+ * hardware GYROSCOPE, read from the Android "Sensor Server" app over a WebSocket.
+ * ========================================================================== */
+
+/* Build a COLUMN-MAJOR 4x4 rotation matrix from a unit quaternion (x, y, z, w).
+ * Same layout the trackball produces, so it drops straight into the modelview. */
+function quatToMat4(x, y, z, w) {
+    const xx = x*x, yy = y*y, zz = z*z;
+    const xy = x*y, xz = x*z, yz = y*z;
+    const wx = w*x, wy = w*y, wz = w*z;
+
+    const out = new Float32Array(16);
+    out[0]  = 1 - 2*(yy + zz);   out[1]  =     2*(xy + wz);   out[2]  =     2*(xz - wy);   out[3]  = 0;
+    out[4]  =     2*(xy - wz);   out[5]  = 1 - 2*(xx + zz);   out[6]  =     2*(yz + wx);   out[7]  = 0;
+    out[8]  =     2*(xz + wy);   out[9]  =     2*(yz - wx);   out[10] = 1 - 2*(xx + yy);   out[11] = 0;
+    out[12] = 0;                 out[13] = 0;                 out[14] = 0;                 out[15] = 1;
+    return out;
+}
+
+/* Integrate one gyroscope sample into the running orientation matrix.
+ * d.values = [wx, wy, wz] angular velocity (rad/s); d.timestamp in nanoseconds (optional).
+ * Dead-reckoning per the Android gyroscope guide: form the incremental axis-angle rotation
+ * over dt as a quaternion, convert to a matrix, and accumulate it. */
+function integrateGyro(d) {
+    if (!d || !d.values) return;
+    const wx = +d.values[0], wy = +d.values[1], wz = +d.values[2];
+
+    // Prefer the sensor timestamp (ns -> s); fall back to the wall clock if it is absent.
+    const ts = (d.timestamp !== undefined) ? d.timestamp * NS2S : performance.now() / 1000;
+
+    if (lastTimestamp !== 0) {
+        const dt = ts - lastTimestamp;
+        if (dt > 0 && dt < 0.5) {                    // ignore zero / abnormally large gaps
+            let omega = Math.sqrt(wx*wx + wy*wy + wz*wz);
+            let ax = wx, ay = wy, az = wz;
+            if (omega > EPSILON) { ax /= omega; ay /= omega; az /= omega; }
+
+            const half = omega * dt / 2.0;
+            const s    = Math.sin(half);
+            const dR   = quatToMat4(ax*s, ay*s, az*s, Math.cos(half));
+
+            // body-frame accumulation: R_new = R_old * dR  (Android dead-reckoning order)
+            gyroMatrix = m4.multiply(gyroMatrix, dR);
+        }
+    }
+    lastTimestamp = ts;
+}
+
+/* Connect to the phone's Sensor Server gyroscope stream over WebSocket. */
+function connectSensor() {
+    const raw = document.getElementById('sensorIp').value.trim();
+    if (!raw) { setSensorStatus('error', 'Enter the phone IP'); return; }
+
+    disconnectSensor();                                       // drop any previous socket
+    const host = raw.includes(':') ? raw : raw + ':8080';     // default Sensor Server port
+    const url  = 'ws://' + host + '/sensor/connect?type=android.sensor.gyroscope';
+
+    setSensorStatus('connecting', 'Connecting...');
+    try {
+        sensorSocket = new WebSocket(url);
+    } catch (e) {
+        setSensorStatus('error', 'Bad address');
+        return;
+    }
+
+    sensorSocket.onopen = function () {
+        sensorActive  = true;
+        gyroMatrix    = m4.identity();                        // start orientation from neutral
+        lastTimestamp = 0;
+        setSensorStatus('connected', 'Connected');
+    };
+    sensorSocket.onmessage = function (ev) {
+        try {
+            const d = JSON.parse(ev.data);
+            integrateGyro(d);
+            updateSensorDisplay(d);
+        } catch (e) { /* ignore malformed packets */ }
+    };
+    sensorSocket.onerror = function () {
+        setSensorStatus('error', 'Connection error');
+    };
+    sensorSocket.onclose = function () {
+        sensorActive = false;
+        setSensorStatus('disconnected', 'Disconnected');
+    };
+}
+
+/* Close the sensor socket and return control to the mouse trackball. */
+function disconnectSensor() {
+    if (sensorSocket) {
+        sensorSocket.onclose = null;                          // avoid a double status update
+        try { sensorSocket.close(); } catch (e) {}
+        sensorSocket = null;
+    }
+    sensorActive = false;
+    setSensorStatus('disconnected', 'Disconnected');
+}
+
+/* Re-zero the accumulated orientation (gyroscope integration drifts over time). */
+function resetOrientation() {
+    gyroMatrix    = m4.identity();
+    lastTimestamp = 0;
+}
+
+/* Colour the status dot and set the label. */
+function setSensorStatus(state, text) {
+    const colors = { disconnected: '#888', connecting: '#e0a800', connected: '#2faa2f', error: '#c0392b' };
+    const dot = document.getElementById('sensorDot');
+    if (dot) dot.style.backgroundColor = colors[state] || '#888';
+    const label = document.getElementById('sensorStatus');
+    if (label) label.textContent = text || state;
+}
+
+/* Show the live gyroscope reading when the "Show sensor data" box is ticked. */
+function updateSensorDisplay(d) {
+    const box = document.getElementById('showSensorData');
+    const pre = document.getElementById('sensorData');
+    if (!box || !pre || !box.checked) return;
+    const v = d.values || [];
+    pre.textContent =
+        'type: android.sensor.gyroscope (rad/s)\n' +
+        'wx = ' + (+v[0]).toFixed(4) + '\n' +
+        'wy = ' + (+v[1]).toFixed(4) + '\n' +
+        'wz = ' + (+v[2]).toFixed(4) +
+        (d.timestamp !== undefined ? '\ntimestamp(ns): ' + d.timestamp : '') +
+        (d.accuracy  !== undefined ? '\naccuracy: '      + d.accuracy  : '');
 }
